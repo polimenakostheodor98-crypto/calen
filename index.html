@@ -113,6 +113,12 @@ input[type=file]{padding:9px;font-size:14px}
   border-top:1px solid var(--line);
   box-shadow:0 -8px 14px -10px rgba(0,0,0,.22)}
 .acts .btn{flex:1;padding:15px 12px;font-size:17px}
+.lock{max-width:340px;margin:0 auto;padding:46px 18px;text-align:center}
+.lock .lg{width:88px;height:88px;margin:0 auto 18px;display:block}
+.lock h2{font-size:20px;font-weight:800;color:var(--navy);letter-spacing:.04em}
+.lock p{color:var(--muted);font-size:14px;margin:8px 0 22px}
+.lock input{text-align:center;font-size:26px;letter-spacing:.5em;padding:15px 12px;font-weight:700}
+.lock .msg{color:var(--bad);font-size:14px;font-weight:700;min-height:20px;margin-top:12px}
 .ver{text-align:center;color:var(--muted);font-size:11px;padding:18px 0 4px;letter-spacing:.08em}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:80;
@@ -135,6 +141,7 @@ input[type=file]{padding:9px;font-size:14px}
   </g></svg>
   <div><div class="t" id="hT">DORIC</div><div class="s" id="hS">ΕΥΡΕΤΗΡΙΟ</div></div>
   <div class="sp"></div>
+  <button class="iconbtn" onclick="openSec()" style="margin-right:6px">🔒</button>
   <button class="iconbtn" onclick="openBackup()">Αντίγραφο</button>
 </div>
 
@@ -148,7 +155,7 @@ input[type=file]{padding:9px;font-size:14px}
 
 <script>
 const KEY='doric-index-v1';
-const APP_V='v6';
+const APP_V='v7';
 let D={pRegions:[],producers:[],cRegions:[],clients:[]};
 let view='prod', nav=null, ready=false;   // nav = {kind:'pregion'|'producer'|'cregion'|'client', id}
 
@@ -158,6 +165,7 @@ function load(){
     const v=localStorage.getItem(KEY);
     if(v) D=Object.assign({pRegions:[],producers:[],cRegions:[],clients:[]},JSON.parse(v));
   }catch(e){}
+  if(hasPin()) locked=true;
   ready=true; render();
 }
 let saveTimer=null;
@@ -220,6 +228,85 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isNaN(n)?null:n;};
 
+/* ================= ΚΛΕΙΔΩΜΑ ================= */
+const PKEY='doric-pin', AKEY='doric-lastseen';
+const LOCK_AFTER=120000;            // αυτόματο κλείδωμα μετά από 2 λεπτά εκτός
+let locked=false;
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){} }
+function hasPin(){ return !!lsGet(PKEY); }
+async function sha(t){
+  try{
+    const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('doric::'+t));
+    return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
+  }catch(e){
+    let h=5381; const str='doric::'+t;
+    for(let i=0;i<str.length;i++) h=((h<<5)+h+str.charCodeAt(i))|0;
+    return 'f'+(h>>>0).toString(16);
+  }
+}
+function lockNow(){ if(hasPin()){ locked=true; render(); window.scrollTo(0,0); } }
+function lockPage(){
+  return `<div class="lock">
+    <svg class="lg" viewBox="0 0 600 540">
+      <path d="M300 60C452 60 516 158 516 268S452 476 300 476v-52c102 0 156-68 156-156S402 112 300 112Z" fill="#A9A233"/>
+      <path d="M176 60h124v52h-72v312h72v52H176Z" fill="#1F3A5F"/>
+      <rect x="236" y="150" width="164" height="22" rx="3" fill="#A9A233"/>
+      <path d="M246 172h144l-10 20H256Z" fill="#A9A233"/>
+      <path d="M286 198h64l-5 194h-54Z" fill="#A9A233"/>
+      <rect x="276" y="398" width="84" height="14" rx="2" fill="#A9A233"/>
+    </svg>
+    <h2>ΚΛΕΙΔΩΜΕΝΟ</h2>
+    <p>Δώσε τον κωδικό σου για να συνεχίσεις.</p>
+    <input id="pinin" type="password" inputmode="numeric" autocomplete="off"
+           placeholder="••••" onkeydown="if(event.key==='Enter')tryUnlock()">
+    <div class="msg" id="pinmsg"></div>
+    <button class="btn" style="margin-top:6px" onclick="tryUnlock()">Ξεκλείδωμα</button>
+  </div>`;
+}
+async function tryUnlock(){
+  const el=document.getElementById('pinin'); if(!el) return;
+  const h=await sha(el.value);
+  if(h===lsGet(PKEY)){ locked=false; lsSet(AKEY,Date.now()); render(); }
+  else{
+    const m=document.getElementById('pinmsg');
+    if(m) m.textContent='Λάθος κωδικός';
+    el.value=''; el.focus();
+  }
+}
+function openSec(){
+  const on=hasPin();
+  sheet(on?'Ασφάλεια':'Ενεργοποίηση κωδικού',
+    (on?`<div class="card"><div class="sub" style="color:var(--ink)">Ο κωδικός είναι <b>ενεργός</b>. Η εφαρμογή κλειδώνει μόνη της μετά από 2 λεπτά εκτός.</div></div>
+        <div class="f"><label>ΤΡΕΧΩΝ ΚΩΔΙΚΟΣ</label><input name="old" type="password" inputmode="numeric" placeholder="••••"></div>
+        <div class="sect">ΑΛΛΑΓΗ Ή ΑΦΑΙΡΕΣΗ</div>`:
+        `<div class="card"><div class="sub" style="color:var(--ink)">Βάλε έναν κωδικό 4–8 ψηφίων. Θα ζητείται κάθε φορά που ανοίγεις την εφαρμογή.</div></div>`)
+    +`<div class="f"><label>${on?'ΝΕΟΣ ΚΩΔΙΚΟΣ':'ΚΩΔΙΚΟΣ'}</label><input name="p1" type="password" inputmode="numeric" placeholder="••••"></div>
+      <div class="f"><label>ΕΠΑΝΑΛΗΨΗ</label><input name="p2" type="password" inputmode="numeric" placeholder="••••"></div>`
+    +(on?`<div class="chkrow"><input type="checkbox" name="off"><span>Αφαίρεση κωδικού</span></div>`:'')
+    +`<div class="hint">Αν τον ξεχάσεις δεν ανακτάται — κράτα αντίγραφο των δεδομένων σου.</div>`,
+    async w=>{
+      if(on){
+        const okOld=(await sha(val(w,'old')))===lsGet(PKEY);
+        if(!okOld){ toast('Λάθος τρέχων κωδικός'); return false; }
+        if(val(w,'off')){ lsDel(PKEY); toast('Ο κωδικός αφαιρέθηκε'); return; }
+      }
+      const a=val(w,'p1'), b=val(w,'p2');
+      if(!/^[0-9]{4,8}$/.test(a)){ toast('Βάλε 4–8 ψηφία'); return false; }
+      if(a!==b){ toast('Οι κωδικοί δεν ταιριάζουν'); return false; }
+      lsSet(PKEY,await sha(a)); lsSet(AKEY,Date.now());
+      toast(on?'Ο κωδικός άλλαξε':'Ο κωδικός ενεργοποιήθηκε');
+    });
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) lsSet(AKEY,Date.now());
+  else{
+    const t=parseInt(lsGet(AKEY)||'0',10);
+    if(hasPin() && t && Date.now()-t>LOCK_AFTER) lockNow();
+  }
+});
+
 /* ---------- custom confirm ---------- */
 function ask(msg,onYes){
   const w=document.createElement('div'); w.className='sheet';
@@ -253,6 +340,14 @@ function polyCls(v){const n=num(v);return n===null?'':(n>=250?'ok':'');}
 function render(){
   const el=document.getElementById('app');
   if(!ready){ el.innerHTML='<div class="load">Φόρτωση…</div>'; return; }
+  const tb=document.querySelector('.tabbar');
+  if(locked){
+    el.innerHTML=lockPage();
+    if(tb) tb.style.display='none';
+    setTimeout(()=>{const i=document.getElementById('pinin'); if(i) i.focus();},120);
+    return;
+  }
+  if(tb) tb.style.display='flex';
   document.getElementById('tb-prod').className = view==='prod'?'on':'';
   document.getElementById('tb-cli').className  = view==='cli'?'on':'';
   document.getElementById('tb-find').className = view==='find'?'on':'';
