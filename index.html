@@ -77,6 +77,11 @@ input[type=file]{padding:9px;font-size:14px}
 .chip.blue{background:#EAEFF6;border-color:#D3DEEC;color:var(--navy)}
 .chip.bio{background:#E8F3E9;border-color:#CBE3CD;color:var(--ok)}
 .chip.pdf{background:#FBEEE6;border-color:#EFD9C8;color:#8A4B2F}
+.chip.cap{background:#EDEAF6;border-color:#DAD4EC;color:#4A3E7A}
+.chip.warn{background:#FCF3E2;border-color:#EEDFC0;color:#8A6A18}
+.chip.old{background:#FBE9E7;border-color:#F0D2CE;color:#9C3428}
+.srch{margin-bottom:12px}
+.srch input{padding:13px 14px;font-size:16px}
 
 .item{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;background:#FCFCF9}
 .item .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -155,9 +160,10 @@ input[type=file]{padding:9px;font-size:14px}
 
 <script>
 const KEY='doric-index-v1';
-const APP_V='v7';
+const APP_V='v8';
 let D={pRegions:[],producers:[],cRegions:[],clients:[]};
-let view='prod', nav=null, ready=false;   // nav = {kind:'pregion'|'producer'|'cregion'|'client', id}
+let view='prod', nav=null, ready=false;
+let S={p:'',c:''};   // nav = {kind:'pregion'|'producer'|'cregion'|'client', id}
 
 /* ================= ΑΠΟΘΗΚΕΥΣΗ ΕΓΓΡΑΦΩΝ ================= */
 function load(){
@@ -330,6 +336,31 @@ function back(){
   render(); window.scrollTo(0,0);
 }
 
+function daysSince(d){
+  if(!d) return null;
+  const t=Date.parse(d); if(isNaN(t)) return null;
+  return Math.floor((Date.now()-t)/86400000);
+}
+function contactChip(d){
+  const n=daysSince(d);
+  if(n===null) return '<span class="chip warn">χωρίς επαφή</span>';
+  if(n<=0) return '<span class="chip">επαφή σήμερα</span>';
+  const cls = n>60?'old':(n>30?'warn':'');
+  return `<span class="chip ${cls}">επαφή πριν ${n} μέρες</span>`;
+}
+const CAPS=[['std','Τυποποιητήριο'],['inox','Δεξαμενές INOX'],['n2','Κάλυψη αζώτου'],
+            ['bio','Πιστοποίηση ΒΙΟ'],['scale','Γεφυροπλάστιγγα']];
+function capChips(p){
+  const c=p.caps||{};
+  return CAPS.filter(x=>c[x[0]]).map(x=>`<span class="chip cap">${x[1]}</span>`).join('');
+}
+function touch(kind,id){
+  const o=(kind==='p'?D.producers:D.clients).find(x=>x.id===id);
+  if(!o) return;
+  o.lastContact=new Date().toISOString().slice(0,10);
+  save('Καταγράφηκε η επικοινωνία'); render();
+}
+
 /* ---------- χρώματα ποιότητας ---------- */
 function acidCls(v){const n=num(v);return n===null?'':(n<=0.4?'ok':(n<=0.8?'warn':'bad'));}
 function peroxCls(v){const n=num(v);return n===null?'':(n<=12?'ok':(n<=20?'warn':'bad'));}
@@ -359,8 +390,8 @@ function render(){
     else if(nav.kind==='client') el.innerHTML=clientPage(nav.id);
     setHdr(); return;
   }
-  if(view==='prod') el.innerHTML=prodRegions();
-  else if(view==='cli') el.innerHTML=cliRegions();
+  if(view==='prod'){ el.innerHTML=prodRegions(); fillProd(); }
+  else if(view==='cli'){ el.innerHTML=cliRegions(); fillCli(); }
   else { el.innerHTML=findPage(); fillFind(); }
   el.innerHTML+=`<div class="ver">DORIC ΕΥΡΕΤΗΡΙΟ · ${APP_V}</div>`;
   setHdr();
@@ -373,14 +404,24 @@ function setHdr(){
 
 /* ================= ΠΑΡΑΓΩΓΟΙ: περιοχές ================= */
 function prodRegions(){
-  let h='<div class="wrap">';
+  return `<div class="wrap">
+    <div class="srch"><input value="${esc(S.p)}" placeholder="🔎 Αναζήτηση παραγωγού ή λαδιού…"
+      oninput="S.p=this.value;fillProd()"></div>
+    <div id="plist"></div>
+    <button class="btn ghost" style="margin-top:16px" onclick="addRegion('p')">+ Νέα περιοχή</button>
+  </div>`;
+}
+function fillProd(){
+  const el=document.getElementById('plist'); if(!el) return;
+  const q=S.p.trim().toLowerCase();
+  if(q){ el.innerHTML=prodSearch(q); return; }
   if(!D.pRegions.length){
-    h+=`<div class="empty"><div class="big">🗺️</div>
+    el.innerHTML=`<div class="empty"><div class="big">🗺️</div>
       <p>Ξεκίνα φτιάχνοντας τις περιοχές σου — π.χ. Μολάοι, Σκάλα, Γύθειο.<br>
-      Μετά μπαίνεις σε κάθε περιοχή και βάζεις τους παραγωγούς της.</p></div>
-      <button class="btn" onclick="addRegion('p')">+ Νέα περιοχή</button></div>`;
-    return h;
+      Μετά μπαίνεις σε κάθε περιοχή και βάζεις τους παραγωγούς της.</p></div>`;
+    return;
   }
+  let h='';
   D.pRegions.forEach(r=>{
     const list=D.producers.filter(p=>p.region===r.id);
     const oils=list.reduce((s,p)=>s+((p.oils||[]).length),0);
@@ -392,7 +433,27 @@ function prodRegions(){
       </div>
       <div class="num">${list.length}</div><div class="chev">›</div></div>`;
   });
-  h+=`<button class="btn ghost" style="margin-top:16px" onclick="addRegion('p')">+ Νέα περιοχή</button></div>`;
+  el.innerHTML=h;
+}
+function prodSearch(q){
+  const hit=D.producers.filter(p=>{
+    if((p.name||'').toLowerCase().includes(q)) return true;
+    if((p.contact||'').toLowerCase().includes(q)) return true;
+    if((p.phone||'').toLowerCase().includes(q)) return true;
+    return (p.oils||[]).some(o=>((o.name||'')+' '+(o.variety||'')).toLowerCase().includes(q));
+  });
+  if(!hit.length) return `<div class="card" style="color:var(--muted);font-size:14px">Κανένα αποτέλεσμα για «${esc(q)}»</div>`;
+  let h=`<div class="sect">ΒΡΕΘΗΚΑΝ ${hit.length}</div>`;
+  hit.forEach(p=>{
+    const r=D.pRegions.find(x=>x.id===p.region);
+    const oils=p.oils||[];
+    h+=`<div class="card" onclick="openRec('producer','${p.id}')">
+      <div class="rowbtw"><div style="min-width:0">
+        <div class="name">${esc(p.name)}</div>
+        <div class="sub">${esc(r?r.name:'—')} · ${esc(p.type||'—')}</div>
+        <div class="chips"><span class="chip">${oils.length} λάδια</span>${capChips(p)}</div>
+      </div><div class="chev">›</div></div></div>`;
+  });
   return h;
 }
 
@@ -416,6 +477,8 @@ function pRegionPage(rid){
           ${tons?`<span class="chip blue">${tons.toFixed(1)} τν</span>`:''}
           ${oils.some(o=>o.bio)?'<span class="chip bio">ΒΙΟ</span>':''}
           ${oils.some(o=>o.fileId)?'<span class="chip pdf">📄</span>':''}
+          ${capChips(p)}
+          ${contactChip(p.lastContact)}
         </div></div><div class="chev">›</div></div></div>`;
   });
   h+=`<div class="btnrow" style="margin-top:16px">
@@ -437,6 +500,8 @@ function producerPage(id){
       ${p.contact?`<div class="sub">Επαφή: ${esc(p.contact)}</div>`:''}
       ${p.phone?`<div class="sub"><a href="tel:${esc(p.phone)}" style="color:var(--navy);font-weight:700">${esc(p.phone)}</a></div>`:''}
       ${p.notes?`<div class="sub" style="margin-top:8px;color:var(--ink)">${esc(p.notes)}</div>`:''}
+      <div class="chips">${capChips(p)}${contactChip(p.lastContact)}</div>
+      <div class="btnrow"><button class="btn olive sm" onclick="touch('p','${p.id}')">Επικοινωνία σήμερα</button></div>
       <div class="btnrow">
         <button class="btn ghost sm" onclick="editProducer('${p.id}')">Επεξεργασία</button>
         <button class="btn danger sm" onclick="delProducer('${p.id}')">Διαγραφή</button>
@@ -450,7 +515,14 @@ function producerPage(id){
   return h;
 }
 
+function oilSentTo(oilId){
+  const out=[];
+  D.clients.forEach(c=>(c.deals||[]).forEach(d=>{ if(d.oilRef===oilId) out.push({c,d}); }));
+  out.sort((a,b)=>(b.d.date||'').localeCompare(a.d.date||''));
+  return out;
+}
 function oilCard(pid,o){
+  const sent=oilSentTo(o.id);
   return `<div class="item">
     <div class="top"><div>
       <div class="tt">${esc(o.name||'Παρτίδα')}</div>
@@ -472,6 +544,10 @@ function oilCard(pid,o){
       ${o.adate?`<span class="chip">Ανάλυση ${esc(o.adate)}</span>`:''}
       ${o.fileId?`<span class="chip pdf" onclick="showFile('${o.fileId}','${esc(o.fileName||'analysis.pdf')}')">📄 ${esc(o.fileName||'Ανάλυση')}</span>`:''}
     </div>`:''}
+    ${sent.length?`<div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--line)">
+      <div style="font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--muted);margin-bottom:6px">ΣΤΑΛΘΗΚΕ ΣΕ</div>
+      <div class="chips">${sent.map(x=>`<span class="chip blue" onclick="event.stopPropagation();openRec('client','${x.c.id}')">${esc(x.c.name)} · ${esc(x.d.kind||'')} ${esc(x.d.date||'')}</span>`).join('')}</div>
+    </div>`:''}
     ${o.notes?`<div class="sub" style="margin-top:8px;color:var(--ink)">${esc(o.notes)}</div>`:''}
     <div class="btnrow">
       <button class="btn ghost sm" onclick="editOil('${pid}','${o.id}')">Επεξεργασία</button>
@@ -481,13 +557,23 @@ function oilCard(pid,o){
 
 /* ================= ΠΕΛΑΤΕΣ ================= */
 function cliRegions(){
-  let h='<div class="wrap">';
+  return `<div class="wrap">
+    <div class="srch"><input value="${esc(S.c)}" placeholder="🔎 Αναζήτηση πελάτη…"
+      oninput="S.c=this.value;fillCli()"></div>
+    <div id="clist"></div>
+    <button class="btn ghost" style="margin-top:16px" onclick="addRegion('c')">+ Νέα περιοχή</button>
+  </div>`;
+}
+function fillCli(){
+  const el=document.getElementById('clist'); if(!el) return;
+  const q=S.c.trim().toLowerCase();
+  if(q){ el.innerHTML=cliSearch(q); return; }
   if(!D.cRegions.length){
-    h+=`<div class="empty"><div class="big">🌍</div>
-      <p>Φτιάξε περιοχές πελατών — π.χ. Puglia, Γερμανία, Κύπρος.</p></div>
-      <button class="btn" onclick="addRegion('c')">+ Νέα περιοχή</button></div>`;
-    return h;
+    el.innerHTML=`<div class="empty"><div class="big">🌍</div>
+      <p>Φτιάξε περιοχές πελατών — π.χ. Puglia, Γερμανία, Κύπρος.</p></div>`;
+    return;
   }
+  let h='';
   D.cRegions.forEach(r=>{
     const list=D.clients.filter(c=>c.region===r.id);
     const deals=list.reduce((s,c)=>s+((c.deals||[]).length),0);
@@ -497,7 +583,21 @@ function cliRegions(){
         <div class="rs">${list.length} πελάτες · ${deals} πράξεις</div>
       </div><div class="num">${list.length}</div><div class="chev">›</div></div>`;
   });
-  h+=`<button class="btn ghost" style="margin-top:16px" onclick="addRegion('c')">+ Νέα περιοχή</button></div>`;
+  el.innerHTML=h;
+}
+function cliSearch(q){
+  const hit=D.clients.filter(c=>((c.name||'')+' '+(c.city||'')+' '+(c.contact||'')+' '+(c.email||'')+' '+(c.wants||'')).toLowerCase().includes(q));
+  if(!hit.length) return `<div class="card" style="color:var(--muted);font-size:14px">Κανένα αποτέλεσμα για «${esc(q)}»</div>`;
+  let h=`<div class="sect">ΒΡΕΘΗΚΑΝ ${hit.length}</div>`;
+  hit.forEach(c=>{
+    const r=D.cRegions.find(x=>x.id===c.region);
+    h+=`<div class="card" onclick="openRec('client','${c.id}')">
+      <div class="rowbtw"><div style="min-width:0">
+        <div class="name">${esc(c.name)}</div>
+        <div class="sub">${esc(r?r.name:'—')}${c.city?' · '+esc(c.city):''}</div>
+        <div class="chips">${contactChip(c.lastContact)}</div>
+      </div><div class="chev">›</div></div></div>`;
+  });
   return h;
 }
 
@@ -518,6 +618,7 @@ function cRegionPage(rid){
         <div class="chips">
           ${last?`<span class="chip blue">Τελευταία: ${esc(last.date||'—')}</span>`:'<span class="chip">Καμία πράξη</span>'}
           ${last&&last.qty?`<span class="chip">${esc(last.qty)} τν</span>`:''}
+          ${contactChip(c.lastContact)}
         </div></div><div class="chev">›</div></div></div>`;
   });
   h+=`<div class="btnrow" style="margin-top:16px">
@@ -541,6 +642,8 @@ function clientPage(id){
       ${c.email?`<div class="sub"><a href="mailto:${esc(c.email)}" style="color:var(--navy)">${esc(c.email)}</a></div>`:''}
       ${c.wants?`<div class="sub" style="margin-top:8px;color:var(--ink)"><b>Ψάχνει:</b> ${esc(c.wants)}</div>`:''}
       ${c.notes?`<div class="sub" style="margin-top:6px;color:var(--ink)">${esc(c.notes)}</div>`:''}
+      <div class="chips">${contactChip(c.lastContact)}</div>
+      <div class="btnrow"><button class="btn olive sm" onclick="touch('c','${c.id}')">Επικοινωνία σήμερα</button></div>
       <div class="btnrow">
         <button class="btn ghost sm" onclick="editClient('${c.id}')">Επεξεργασία</button>
         <button class="btn danger sm" onclick="delClient('${c.id}')">Διαγραφή</button>
@@ -558,7 +661,8 @@ function dealCard(cid,d,isLast){
   return `<div class="item" ${isLast?'style="border-color:var(--navy);border-width:1.5px"':''}>
     <div class="top"><div>
       <div class="tt">${esc(d.date||'—')} ${isLast?'<span class="chip blue" style="margin-left:6px">ΤΕΛΕΥΤΑΙΑ</span>':''}</div>
-      <div class="sub">${esc(d.kind||'Πώληση')}${d.product?' · '+esc(d.product):''}</div>
+      <div class="sub">${esc(d.kind||'Πώληση')}${(()=>{const o=d.oilRef?D.producers.flatMap(p=>p.oils||[]).find(x=>x.id===d.oilRef):null;
+        return o?' · '+esc(o.name||'παρτίδα'):(d.product?' · '+esc(d.product):'');})()}</div>
     </div>
     <div style="text-align:right">
       <div style="font-weight:800;font-size:17px">${d.qty?esc(d.qty)+' τν':'—'}</div>
@@ -582,7 +686,7 @@ function dealCard(cid,d,isLast){
 }
 
 /* ================= ΤΑΙΡΙΑΣΜΑ ================= */
-let F={acid:'',perox:'',k270:'',poly:'',qty:'',price:'',cat:'',variety:'',harvest:'',region:'',bio:false,pdf:false,more:false};
+let F={acid:'',perox:'',k270:'',poly:'',qty:'',price:'',cat:'',variety:'',harvest:'',region:'',bio:false,pdf:false,std:false,more:false};
 function findPage(){
   const ro=D.pRegions.map(r=>`<option value="${r.id}" ${F.region===r.id?'selected':''}>${esc(r.name)}</option>`).join('');
   return `<div class="wrap">
@@ -632,11 +736,12 @@ function findPage(){
       <button class="more" onclick="F.more=!F.more;render()">${F.more?'▴ Λιγότερα φίλτρα':'▾ Περισσότερα φίλτρα'}</button>
       <div class="chkrow"><input type="checkbox" ${F.bio?'checked':''} onchange="F.bio=this.checked;fillFind()"><span>Μόνο βιολογικό</span></div>
       <div class="chkrow" style="padding-top:0"><input type="checkbox" ${F.pdf?'checked':''} onchange="F.pdf=this.checked;fillFind()"><span>Μόνο με ανάλυση σε αρχείο</span></div>
+      <div class="chkrow" style="padding-top:0"><input type="checkbox" ${F.std?'checked':''} onchange="F.std=this.checked;fillFind()"><span>Μόνο παραγωγοί με τυποποιητήριο</span></div>
       <button class="btn ghost sm" style="margin-top:6px" onclick="clearF()">Καθαρισμός φίλτρων</button>
     </div>
     <div id="res"></div></div>`;
 }
-function clearF(){ F={acid:'',perox:'',k270:'',poly:'',qty:'',price:'',cat:'',variety:'',harvest:'',region:'',bio:false,pdf:false,more:F.more}; render(); }
+function clearF(){ F={acid:'',perox:'',k270:'',poly:'',qty:'',price:'',cat:'',variety:'',harvest:'',region:'',bio:false,pdf:false,std:false,more:F.more}; render(); }
 function fillFind(){ const el=document.getElementById('res'); if(el) el.innerHTML=findResults(); }
 
 function findResults(){
@@ -656,6 +761,7 @@ function findResults(){
     if(F.region && p.region!==F.region) return false;
     if(F.bio && !o.bio) return false;
     if(F.pdf && !o.fileId) return false;
+    if(F.std && !(p.caps&&p.caps.std)) return false;
     return true;
   });
   res.sort((x,y)=>(num(x.o.acid)??9)-(num(y.o.acid)??9));
@@ -679,6 +785,7 @@ function findResults(){
           ${o.price?`<span class="chip">${esc(o.price)} €</span>`:''}
           ${o.bio?'<span class="chip bio">ΒΙΟ</span>':''}
           ${o.fileId?'<span class="chip pdf">📄</span>':''}
+          ${(p.caps&&p.caps.std)?'<span class="chip cap">Τυποποιητήριο</span>':''}
         </div></div><div class="chev">›</div></div></div>`;
   });
   return h;
@@ -766,15 +873,19 @@ function producerForm(p){
         ['Ελαιοτριβείο','Παραγωγός','Συνεταιρισμός','Έμπορος'].map(t=>({v:t,t})))
     +fld('ΥΠΕΥΘΥΝΟΣ ΕΠΑΦΗΣ','contact',p&&p.contact,'όνομα')
     +fld('ΤΗΛΕΦΩΝΟ','phone',p&&p.phone,'')
-    +area('ΣΗΜΕΙΩΣΕΙΣ','notes',p&&p.notes,'δεξαμενές INOX; άζωτο; δέχεται δειγματοληψία; εντυπώσεις');
+    +fld('ΤΕΛΕΥΤΑΙΑ ΕΠΙΚΟΙΝΩΝΙΑ','lastContact',p&&p.lastContact,'','date')
+    +`<div class="sect">ΔΥΝΑΤΟΤΗΤΕΣ</div>`
+    +CAPS.map(x=>chk(x[1],'c_'+x[0],p&&p.caps&&p.caps[x[0]])).join('')
+    +area('ΣΗΜΕΙΩΣΕΙΣ','notes',p&&p.notes,'δέχεται δειγματοληψία; ταχύτητα απόφασης; εντυπώσεις');
 }
 function addProducer(rid){
   if(!D.pRegions.length) return toast('Φτιάξε πρώτα μια περιοχή');
   const w=sheet('Νέος παραγωγός',producerForm(rid?{region:rid}:null),w=>{
     const n=val(w,'name'); if(!n){toast('Γράψε όνομα');return false;}
-    const id=uid();
+    const id=uid(); const caps={}; CAPS.forEach(x=>caps[x[0]]=val(w,'c_'+x[0]));
     D.producers.push({id,region:val(w,'region'),name:n,type:val(w,'type'),
-      contact:val(w,'contact'),phone:val(w,'phone'),notes:val(w,'notes'),oils:[]});
+      contact:val(w,'contact'),phone:val(w,'phone'),notes:val(w,'notes'),
+      caps,lastContact:val(w,'lastContact'),oils:[]});
     save('Ο παραγωγός προστέθηκε');
   });
   return w;
@@ -783,8 +894,10 @@ function editProducer(id){
   const p=D.producers.find(x=>x.id===id);
   sheet('Επεξεργασία παραγωγού',producerForm(p),w=>{
     const n=val(w,'name'); if(!n){toast('Γράψε όνομα');return false;}
+    const caps={}; CAPS.forEach(x=>caps[x[0]]=val(w,'c_'+x[0]));
     Object.assign(p,{region:val(w,'region'),name:n,type:val(w,'type'),
-      contact:val(w,'contact'),phone:val(w,'phone'),notes:val(w,'notes')});
+      contact:val(w,'contact'),phone:val(w,'phone'),notes:val(w,'notes'),
+      caps,lastContact:val(w,'lastContact')});
     save('Αποθηκεύτηκε');
   });
 }
@@ -866,6 +979,7 @@ function clientForm(c){
     +fld('ΥΠΕΥΘΥΝΟΣ ΕΠΑΦΗΣ','contact',c&&c.contact,'')
     +`<div class="f2">${fld('ΤΗΛΕΦΩΝΟ','phone',c&&c.phone,'')}${fld('EMAIL','email',c&&c.email,'')}</div>`
     +area('ΤΙ ΨΑΧΝΕΙ','wants',c&&c.wants,'π.χ. απαλό προφίλ, οξύτητα έως 0,4, 40-60 τν/έτος')
+    +fld('ΤΕΛΕΥΤΑΙΑ ΕΠΙΚΟΙΝΩΝΙΑ','lastContact',c&&c.lastContact,'','date')
     +area('ΣΗΜΕΙΩΣΕΙΣ','notes',c&&c.notes,'όροι πληρωμής, ιστορικό, εντυπώσεις');
 }
 function addClient(rid){
@@ -874,7 +988,7 @@ function addClient(rid){
     const n=val(w,'name'); if(!n){toast('Γράψε επωνυμία');return false;}
     D.clients.push({id:uid(),region:val(w,'region'),name:n,city:val(w,'city'),
       contact:val(w,'contact'),phone:val(w,'phone'),email:val(w,'email'),
-      wants:val(w,'wants'),notes:val(w,'notes'),deals:[]});
+      wants:val(w,'wants'),notes:val(w,'notes'),lastContact:val(w,'lastContact'),deals:[]});
     save('Ο πελάτης προστέθηκε');
   });
 }
@@ -883,7 +997,8 @@ function editClient(id){
   sheet('Επεξεργασία πελάτη',clientForm(c),w=>{
     const n=val(w,'name'); if(!n){toast('Γράψε επωνυμία');return false;}
     Object.assign(c,{region:val(w,'region'),name:n,city:val(w,'city'),contact:val(w,'contact'),
-      phone:val(w,'phone'),email:val(w,'email'),wants:val(w,'wants'),notes:val(w,'notes')});
+      phone:val(w,'phone'),email:val(w,'email'),wants:val(w,'wants'),notes:val(w,'notes'),
+      lastContact:val(w,'lastContact')});
     save('Αποθηκεύτηκε');
   });
 }
@@ -904,7 +1019,10 @@ function dealForm(d){
       ${fld('ΗΜΕΡΟΜΗΝΙΑ','date',d&&d.date,'','date')}
       ${sel('ΕΙΔΟΣ','kind',d?d.kind:'Πώληση',['Πώληση','Δείγμα','Προσφορά'].map(t=>({v:t,t})))}
     </div>`
-    +fld('ΠΡΟΪΟΝ / ΠΑΡΤΙΔΑ','product',d&&d.product,'π.χ. EVOO Κορωνέικη Νοε 2026')
+    +sel('ΠΑΡΤΙΔΑ ΑΠΟ ΤΟ ΕΥΡΕΤΗΡΙΟ','oilRef',d?d.oilRef:'',
+        [{v:'',t:'— καμία σύνδεση —'}].concat(
+          D.producers.flatMap(p=>(p.oils||[]).map(o=>({v:o.id,t:p.name+' — '+(o.name||'παρτίδα')})))))
+    +fld('…ή γράψε προϊόν','product',d&&d.product,'π.χ. EVOO Κορωνέικη Νοε 2026')
     +`<div class="f2">${fld('ΠΟΣΟΤΗΤΑ (ΤΝ)','qty',d&&d.qty,'22','num')}${fld('ΤΙΜΗ (€/ΚΙΛΟ)','price',d&&d.price,'4,65','num')}</div>`
     +sel('ΑΠΟ ΠΟΙΟΝ ΠΡΟΜΗΘΕΥΤΗ','supplier',d?d.supplier:'',sup)
     +fld('…ή γράψε προμηθευτή','supplierText',d&&d.supplierText,'αν δεν είναι στη λίστα')
@@ -921,7 +1039,7 @@ function dealForm(d){
     +area('ΣΗΜΕΙΩΣΕΙΣ','notes',d&&d.notes,'όροι, Incoterm, μεταφορέας, τι είπε ο πελάτης');
 }
 function dealFrom(w){
-  return {date:val(w,'date'),kind:val(w,'kind'),product:val(w,'product'),qty:val(w,'qty'),
+  return {date:val(w,'date'),kind:val(w,'kind'),oilRef:val(w,'oilRef'),product:val(w,'product'),qty:val(w,'qty'),
     price:val(w,'price'),supplier:val(w,'supplier'),supplierText:val(w,'supplierText'),
     acid:val(w,'acid'),perox:val(w,'perox'),k270:val(w,'k270'),poly:val(w,'poly'),notes:val(w,'notes')};
 }
